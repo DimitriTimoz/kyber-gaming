@@ -4,6 +4,11 @@ set -e
 export PUID="${PUID:-1000}"
 export PGID="${PGID:-1000}"
 
+case "${KYBER_DISPLAY_BACKEND:-auto}" in
+    auto|xvnc) ;;
+    *) echo "[entrypoint] KYBER_DISPLAY_BACKEND must be auto or xvnc." >&2; exit 1 ;;
+esac
+
 echo "[entrypoint] Setting up Kyber Cloud Gaming container..."
 
 # 1. Synchronize UID and GID for gamer user
@@ -20,14 +25,46 @@ for grp in video audio input render; do
     fi
 done
 
-# 2. XDG runtime dir for PipeWire and D-Bus
-XDG_DIR="/run/user/$PUID"
-mkdir -p "$XDG_DIR"
-chown -R gamer:gamer "$XDG_DIR"
-chmod 0700 "$XDG_DIR"
-
-# Ensure home directory ownership
+# 2. Set up the gamer runtime and home directories before running GPU probes.
+export XDG_RUNTIME_DIR="/run/user/$PUID"
+export PULSE_SERVER="${PULSE_SERVER:-unix:$XDG_RUNTIME_DIR/pulse/native}"
+mkdir -p "$XDG_RUNTIME_DIR"
+chown -R gamer:gamer "$XDG_RUNTIME_DIR"
+chmod 0700 "$XDG_RUNTIME_DIR"
 chown gamer:gamer /home/gamer
+
+if [ "${KYBER_DISPLAY_BACKEND:-auto}" = xvnc ]; then
+    render_node=/dev/dri/renderD128
+    can_open_render_node() {
+        runuser -u gamer -- sh -c '[ -c "$1" ] && [ -r "$1" ] && [ -w "$1" ]' sh "$render_node"
+    }
+
+    if ! can_open_render_node && [ -c "$render_node" ]; then
+        # Rootful containers can use the device group if its GID is mapped.
+        render_gid=$(stat -Lc '%g' "$render_node")
+        if [ "$render_gid" != 0 ] && [ "$render_gid" != "$(cat /proc/sys/kernel/overflowgid)" ]; then
+            render_group=$(getent group "$render_gid" | cut -d: -f1)
+            if [ -z "$render_group" ]; then
+                render_group="kyber-render-$render_gid"
+                groupadd --gid "$render_gid" "$render_group"
+            fi
+            usermod -aG "$render_group" gamer
+        fi
+    fi
+
+    if ! can_open_render_node; then
+        printf '[entrypoint] The xvnc backend requires gamer to have read/write access to %s.\n' "$render_node" >&2
+        exit 1
+    fi
+    if ! vaapi_info=$(runuser -u gamer -- vainfo --display drm --device "$render_node" 2>&1); then
+        printf '[entrypoint] Could not initialize VA-API on %s:\n%s\n' "$render_node" "$vaapi_info" >&2
+        exit 1
+    fi
+    if ! grep -Eq 'VAProfileH264[^:]*:[[:space:]]*VAEntrypointEncSlice(LP)?[[:space:]]*$' <<< "$vaapi_info"; then
+        printf '[entrypoint] The xvnc backend requires VA-API H.264 encoding support:\n%s\n' "$vaapi_info" >&2
+        exit 1
+    fi
+fi
 
 # Setup unified games storage volume (/games)
 GAMES_ROOT="${GAMES_DIR:-/games}"
@@ -409,7 +446,7 @@ if [ -f /usr/lib/xorg/modules/drivers/nvidia_drv.so ] || [ -e /proc/driver/nvidi
     HAS_NVIDIA=true
 fi
 
-if [ -e /dev/dri ]; then
+if [ "${KYBER_DISPLAY_BACKEND:-auto}" != xvnc ] && [ -e /dev/dri ]; then
     chmod -R 666 /dev/dri/* 2>/dev/null || true
     for vendor_file in /sys/class/drm/card*/device/vendor; do
         if [ -f "$vendor_file" ]; then
@@ -430,14 +467,19 @@ if [ -e /dev/dri ]; then
 fi
 
 # Synchronize NVIDIA userspace and Xorg modules if NVIDIA hardware is detected
-if $HAS_NVIDIA; then
+if $HAS_NVIDIA && [ "${KYBER_DISPLAY_BACKEND:-auto}" != xvnc ]; then
     /usr/local/bin/install_nvidia_xorg.sh || echo "[entrypoint] WARNING: NVIDIA userspace synchronization encountered an issue."
 fi
 
 # 6. Dynamic GPU configuration for Kyber streaming server
 KYBER_CONF="/etc/kyber/kyber_config.toml"
 if [ -f "$KYBER_CONF" ]; then
-    if $HAS_NVIDIA; then
+    if [ "${KYBER_DISPLAY_BACKEND:-auto}" = xvnc ]; then
+        echo "[entrypoint] Xvnc selected. Using X11 capture and VA-API encoding."
+        sed -i 's/^encoder = .*/encoder = "vaapi"/; s/^grab_backend = .*/grab_backend = "xcb"/' "$KYBER_CONF"
+        # Let Mesa select the rendering driver. Do not force the software fallback.
+        : > /etc/profile.d/kyber_gpu.sh
+    elif $HAS_NVIDIA; then
         echo "[entrypoint] NVIDIA GPU detected -> Configuring Kyber with nvenc + xcb."
         sed -i 's/^encoder = .*/encoder = "nvenc"/' "$KYBER_CONF"
         sed -i 's/^grab_backend = .*/grab_backend = "xcb"/' "$KYBER_CONF"
