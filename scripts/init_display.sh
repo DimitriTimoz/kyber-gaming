@@ -8,19 +8,23 @@ DEFAULT_REFRESH="${REFRESH_RATE:-60}"
 echo "[init_display] Initializing headless virtual display for $DISPLAY_NUM..."
 
 # Clear stale sockets before starting either display backend.
-rm -f /tmp/.X${DISPLAY_NUM#:}-lock /tmp/.X11-unix/X${DISPLAY_NUM#:}
+rm -f "/tmp/.X${DISPLAY_NUM#:}-lock" "/tmp/.X11-unix/X${DISPLAY_NUM#:}"
 mkdir -p /tmp/.X11-unix
 chmod 1777 /tmp/.X11-unix
 
 if [ "${KYBER_DISPLAY_BACKEND:-auto}" = xvnc ]; then
     # Xvnc requires an RFB listener. Keep it on a private Unix socket, with no TCP listener.
-    socket="${XDG_RUNTIME_DIR}/kyber-xvnc.sock"
-    rm -f "$socket"
+    runtime_dir="${XDG_RUNTIME_DIR:-/run/user/${PUID:-1000}}"
     echo "[init_display] Starting Xvnc with DRI3 on $DISPLAY_NUM..."
-    exec setpriv --reuid gamer --regid gamer --init-groups /usr/bin/Xtigervnc "$DISPLAY_NUM" \
-        -geometry "$DEFAULT_RES" -depth 24 -rendernode /dev/dri/renderD128 \
-        -rfbport -1 -rfbunixpath "$socket" -rfbunixmode 0600 \
-        -nolisten tcp -ac -noreset
+    exec setpriv --reuid gamer --regid gamer --init-groups \
+        env HOME=/home/gamer USER=gamer LOGNAME=gamer XDG_RUNTIME_DIR="$runtime_dir" \
+        sh -ec '
+            socket="$XDG_RUNTIME_DIR/kyber-xvnc.sock"
+            rm -f -- "$socket"
+            exec /usr/bin/Xtigervnc "$1" -geometry "$2" -depth 24 \
+                -rendernode /dev/dri/renderD128 -rfbport -1 \
+                -rfbunixpath "$socket" -rfbunixmode 0600 -nolisten tcp -ac -noreset
+        ' sh "$DISPLAY_NUM" "$DEFAULT_RES"
 fi
 
 # 1. Generate standard gaming EDID

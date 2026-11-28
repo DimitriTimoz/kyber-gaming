@@ -25,30 +25,46 @@ for grp in video audio input render; do
     fi
 done
 
+# 2. Set up the gamer runtime and home directories before running GPU probes.
+export XDG_RUNTIME_DIR="/run/user/$PUID"
+export PULSE_SERVER="${PULSE_SERVER:-unix:$XDG_RUNTIME_DIR/pulse/native}"
+mkdir -p "$XDG_RUNTIME_DIR"
+chown -R gamer:gamer "$XDG_RUNTIME_DIR"
+chmod 0700 "$XDG_RUNTIME_DIR"
+chown gamer:gamer /home/gamer
+
 if [ "${KYBER_DISPLAY_BACKEND:-auto}" = xvnc ]; then
-    if [ ! -c /dev/dri/renderD128 ] || ! runuser -u gamer -- test -r /dev/dri/renderD128 || \
-       ! runuser -u gamer -- test -w /dev/dri/renderD128; then
-        echo "[entrypoint] The xvnc backend requires gamer to have read/write access to /dev/dri/renderD128." >&2
+    render_node=/dev/dri/renderD128
+    can_open_render_node() {
+        runuser -u gamer -- sh -c '[ -c "$1" ] && [ -r "$1" ] && [ -w "$1" ]' sh "$render_node"
+    }
+
+    if ! can_open_render_node && [ -c "$render_node" ]; then
+        # Rootful containers can use the device group if its GID is mapped.
+        render_gid=$(stat -Lc '%g' "$render_node")
+        if [ "$render_gid" != 0 ] && [ "$render_gid" != "$(cat /proc/sys/kernel/overflowgid)" ]; then
+            render_group=$(getent group "$render_gid" | cut -d: -f1)
+            if [ -z "$render_group" ]; then
+                render_group="kyber-render-$render_gid"
+                groupadd --gid "$render_gid" "$render_group"
+            fi
+            usermod -aG "$render_group" gamer
+        fi
+    fi
+
+    if ! can_open_render_node; then
+        printf '[entrypoint] The xvnc backend requires gamer to have read/write access to %s.\n' "$render_node" >&2
         exit 1
     fi
-    if ! vaapi_info=$(runuser -u gamer -- vainfo --display drm --device /dev/dri/renderD128 2>&1); then
-        printf '[entrypoint] Could not initialize VA-API on /dev/dri/renderD128:\n%s\n' "$vaapi_info" >&2
+    if ! vaapi_info=$(runuser -u gamer -- vainfo --display drm --device "$render_node" 2>&1); then
+        printf '[entrypoint] Could not initialize VA-API on %s:\n%s\n' "$render_node" "$vaapi_info" >&2
         exit 1
     fi
     if ! grep -Eq 'VAProfileH264[^:]*:[[:space:]]*VAEntrypointEncSlice(LP)?[[:space:]]*$' <<< "$vaapi_info"; then
-        echo "[entrypoint] The xvnc backend requires VA-API H.264 encoding support." >&2
+        printf '[entrypoint] The xvnc backend requires VA-API H.264 encoding support:\n%s\n' "$vaapi_info" >&2
         exit 1
     fi
 fi
-
-# 2. XDG runtime dir for PipeWire and D-Bus
-XDG_DIR="/run/user/$PUID"
-mkdir -p "$XDG_DIR"
-chown -R gamer:gamer "$XDG_DIR"
-chmod 0700 "$XDG_DIR"
-
-# Ensure home directory ownership
-chown gamer:gamer /home/gamer
 
 # Setup unified games storage volume (/games)
 GAMES_ROOT="${GAMES_DIR:-/games}"

@@ -84,7 +84,6 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LAUNCHER=steam \
     NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=all \
-    PULSE_SERVER=unix:/run/user/1000/pulse/native \
     XDG_RUNTIME_DIR=/run/user/1000
 
 # 1. Enable 32-bit multiarch, multiverse & locales
@@ -177,8 +176,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Ubuntu Noble's TigerVNC package predates render-node support. Use the upstream Noble build.
-RUN curl -fsSL https://downloads.sourceforge.net/project/tigervnc/stable/1.16.2/ubuntu-24.04LTS/amd64/tigervncserver_1.16.2-1ubuntu1_amd64.deb -o /tmp/tigervncserver.deb && \
-    echo '55048dedc7707b9a242740711569b3ab96178f968437d29d4f86bbad7cce6162  /tmp/tigervncserver.deb' | sha256sum -c - && \
+ARG TIGERVNC_VERSION=1.16.2
+ARG TIGERVNC_SHA256=55048dedc7707b9a242740711569b3ab96178f968437d29d4f86bbad7cce6162
+RUN curl -fsSL --retry 3 --retry-delay 2 \
+        "https://downloads.sourceforge.net/project/tigervnc/stable/${TIGERVNC_VERSION}/ubuntu-24.04LTS/amd64/tigervncserver_${TIGERVNC_VERSION}-1ubuntu1_amd64.deb" \
+        -o /tmp/tigervncserver.deb && \
+    printf '%s  %s\n' "$TIGERVNC_SHA256" /tmp/tigervncserver.deb | sha256sum -c - && \
     apt-get update && apt-get install -y --no-install-recommends /tmp/tigervncserver.deb && \
     rm -f /tmp/tigervncserver.deb && rm -rf /var/lib/apt/lists/*
 

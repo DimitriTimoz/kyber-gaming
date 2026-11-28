@@ -198,7 +198,9 @@ AMD GPUs use the open-source Mesa stack and Linux Direct Rendering Infrastructur
 
 Set `KYBER_DISPLAY_BACKEND=xvnc` to use a GPU-accelerated virtual X11 display without a monitor, a DRM primary node, or `CAP_SYS_ADMIN`. Xvnc uses DRI3 for rendering, Kyber captures the X11 display (`xcb`), and VA-API encodes the stream. Both X11 and VNC TCP listeners are disabled; the browser still connects to Kyber.
 
-The account running Podman needs read/write access to the host render node. Map the selected Radeon render node to `/dev/dri/renderD128` inside the container. For a graphics-only smoke test using an image built from this source:
+Map the selected Radeon render node to `/dev/dri/renderD128` inside the container. With rootless Podman, grant the host account running Podman read/write access to that node directly; a host supplementary `render` group alone may not survive the switch to `gamer` inside the container. For example, run `sudo setfacl -m "u:$(id -u):rw" /dev/dri/renderD128` from the account running Podman. Apply that permission through your host's device rules if it needs to persist when the node is recreated.
+
+For the `keep-id` mapping below, leave `PUID=1000` and `PGID=1000` in `.env`. If you choose different in-container IDs, change the `uid` and `gid` in `keep-id` to match. For a graphics-only smoke test using an image built from this source:
 
 ```bash
 podman run --rm --name kyber-gaming \
@@ -211,6 +213,8 @@ podman run --rm --name kyber-gaming \
 ```
 
 Use a configured `.env` with a non-default password, and open `https://localhost:8080/webclient/?protocol=websocket`. Add your normal storage and input configuration for daily use. To confirm GPU rendering, run `podman exec --user gamer kyber-gaming glxinfo -B`; the renderer should be the Radeon GPU, not `llvmpipe`. If a Vulkan app stalls with FIFO presentation, try `MESA_VK_WSI_PRESENT_MODE=immediate` for that app. This setting disables waiting for vertical refresh.
+
+With rootful Docker, pass the same render node using `--device` and omit the Podman `--userns=keep-id` option. Kyber adds `gamer` to the device's mapped group if needed; it does not change the device permissions. With Docker user namespace remapping, the device group must be mapped or `gamer` must already have access.
 
 ### Intel Arc & Iris Xe
 
