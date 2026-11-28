@@ -176,6 +176,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     vainfo \
     && rm -rf /var/lib/apt/lists/*
 
+# Ubuntu Noble's TigerVNC package predates render-node support. Use the upstream Noble build.
+RUN curl -fsSL https://downloads.sourceforge.net/project/tigervnc/stable/1.16.2/ubuntu-24.04LTS/amd64/tigervncserver_1.16.2-1ubuntu1_amd64.deb -o /tmp/tigervncserver.deb && \
+    echo '55048dedc7707b9a242740711569b3ab96178f968437d29d4f86bbad7cce6162  /tmp/tigervncserver.deb' | sha256sum -c - && \
+    apt-get update && apt-get install -y --no-install-recommends /tmp/tigervncserver.deb && \
+    rm -f /tmp/tigervncserver.deb && rm -rf /var/lib/apt/lists/*
+
 # 5. Install Steam
 RUN apt-get update && \
     echo "steam steam/question select I AGREE" | debconf-set-selections && \

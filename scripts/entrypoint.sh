@@ -4,6 +4,11 @@ set -e
 export PUID="${PUID:-1000}"
 export PGID="${PGID:-1000}"
 
+case "${KYBER_DISPLAY_BACKEND:-auto}" in
+    auto|xvnc) ;;
+    *) echo "[entrypoint] KYBER_DISPLAY_BACKEND must be auto or xvnc." >&2; exit 1 ;;
+esac
+
 echo "[entrypoint] Setting up Kyber Cloud Gaming container..."
 
 # 1. Synchronize UID and GID for gamer user
@@ -19,6 +24,22 @@ for grp in video audio input render; do
         usermod -aG "$grp" gamer || true
     fi
 done
+
+if [ "${KYBER_DISPLAY_BACKEND:-auto}" = xvnc ]; then
+    if [ ! -c /dev/dri/renderD128 ] || ! runuser -u gamer -- test -r /dev/dri/renderD128 || \
+       ! runuser -u gamer -- test -w /dev/dri/renderD128; then
+        echo "[entrypoint] The xvnc backend requires gamer to have read/write access to /dev/dri/renderD128." >&2
+        exit 1
+    fi
+    if ! vaapi_info=$(runuser -u gamer -- vainfo --display drm --device /dev/dri/renderD128 2>&1); then
+        printf '[entrypoint] Could not initialize VA-API on /dev/dri/renderD128:\n%s\n' "$vaapi_info" >&2
+        exit 1
+    fi
+    if ! grep -Eq 'VAProfileH264[^:]*:[[:space:]]*VAEntrypointEncSlice(LP)?[[:space:]]*$' <<< "$vaapi_info"; then
+        echo "[entrypoint] The xvnc backend requires VA-API H.264 encoding support." >&2
+        exit 1
+    fi
+fi
 
 # 2. XDG runtime dir for PipeWire and D-Bus
 XDG_DIR="/run/user/$PUID"
@@ -409,7 +430,7 @@ if [ -f /usr/lib/xorg/modules/drivers/nvidia_drv.so ] || [ -e /proc/driver/nvidi
     HAS_NVIDIA=true
 fi
 
-if [ -e /dev/dri ]; then
+if [ "${KYBER_DISPLAY_BACKEND:-auto}" != xvnc ] && [ -e /dev/dri ]; then
     chmod -R 666 /dev/dri/* 2>/dev/null || true
     for vendor_file in /sys/class/drm/card*/device/vendor; do
         if [ -f "$vendor_file" ]; then
@@ -430,14 +451,19 @@ if [ -e /dev/dri ]; then
 fi
 
 # Synchronize NVIDIA userspace and Xorg modules if NVIDIA hardware is detected
-if $HAS_NVIDIA; then
+if $HAS_NVIDIA && [ "${KYBER_DISPLAY_BACKEND:-auto}" != xvnc ]; then
     /usr/local/bin/install_nvidia_xorg.sh || echo "[entrypoint] WARNING: NVIDIA userspace synchronization encountered an issue."
 fi
 
 # 6. Dynamic GPU configuration for Kyber streaming server
 KYBER_CONF="/etc/kyber/kyber_config.toml"
 if [ -f "$KYBER_CONF" ]; then
-    if $HAS_NVIDIA; then
+    if [ "${KYBER_DISPLAY_BACKEND:-auto}" = xvnc ]; then
+        echo "[entrypoint] Xvnc selected. Using X11 capture and VA-API encoding."
+        sed -i 's/^encoder = .*/encoder = "vaapi"/; s/^grab_backend = .*/grab_backend = "xcb"/' "$KYBER_CONF"
+        # Let Mesa select the rendering driver. Do not force the software fallback.
+        : > /etc/profile.d/kyber_gpu.sh
+    elif $HAS_NVIDIA; then
         echo "[entrypoint] NVIDIA GPU detected -> Configuring Kyber with nvenc + xcb."
         sed -i 's/^encoder = .*/encoder = "nvenc"/' "$KYBER_CONF"
         sed -i 's/^grab_backend = .*/grab_backend = "xcb"/' "$KYBER_CONF"

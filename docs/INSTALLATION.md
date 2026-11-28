@@ -194,6 +194,24 @@ AMD GPUs use the open-source Mesa stack and Linux Direct Rendering Infrastructur
 3. Verify DRI permissions on the host and ensure `privileged: true` or device passthrough is enabled.
 4. The container automatically selects `xorg.modesetting.conf` with Glamor 2D/3D acceleration, Mesa RADV Vulkan (`AMD_VULKAN_ICD=RADV`), and VA-API video capture.
 
+#### Headless Radeon graphics with rootless Podman
+
+Set `KYBER_DISPLAY_BACKEND=xvnc` to use a GPU-accelerated virtual X11 display without a monitor, a DRM primary node, or `CAP_SYS_ADMIN`. Xvnc uses DRI3 for rendering, Kyber captures the X11 display (`xcb`), and VA-API encodes the stream. Both X11 and VNC TCP listeners are disabled; the browser still connects to Kyber.
+
+The account running Podman needs read/write access to the host render node. Map the selected Radeon render node to `/dev/dri/renderD128` inside the container. For a graphics-only smoke test using an image built from this source:
+
+```bash
+podman run --rm --name kyber-gaming \
+  --userns=keep-id:uid=1000,gid=1000 --user 0:0 \
+  --device /dev/dri/renderD128:/dev/dri/renderD128 \
+  -e KYBER_DISPLAY_BACKEND=xvnc -e LAUNCHER=desktop \
+  --env-file .env \
+  -p 127.0.0.1:8080:8080/tcp -p 127.0.0.1:8081:8081/tcp \
+  kyber-gaming:latest
+```
+
+Use a configured `.env` with a non-default password, and open `https://localhost:8080/webclient/?protocol=websocket`. Add your normal storage and input configuration for daily use. To confirm GPU rendering, run `podman exec --user gamer kyber-gaming glxinfo -B`; the renderer should be the Radeon GPU, not `llvmpipe`. If a Vulkan app stalls with FIFO presentation, try `MESA_VK_WSI_PRESENT_MODE=immediate` for that app. This setting disables waiting for vertical refresh.
+
 ### Intel Arc & Iris Xe
 
 Intel GPUs are recognized through DRI vendor ID `0x8086`. Hardware encoding uses Intel VA-API / QSV via `/dev/dri/renderD128`.
