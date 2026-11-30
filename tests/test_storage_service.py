@@ -10,6 +10,7 @@ Validates:
 - HTTP endpoint routing and parameter parsing (GET, POST, DELETE)
 """
 
+import base64
 import os
 import sys
 import tempfile
@@ -19,6 +20,7 @@ import unittest
 import json
 import threading
 from io import BytesIO
+from unittest.mock import patch
 
 # Add project root and scripts directory to sys.path
 SCRIPT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
@@ -478,9 +480,26 @@ class TestStorageService(unittest.TestCase):
         self.assertEqual(bad_offset.get("status"), "error")
 
     def test_protected_get_endpoints_require_auth_behind_proxy(self):
-        for endpoint in ["/api/roms", "/api/roms/browse", "/api/roms/download?path=x", "/api/volume?level=50"]:
+        for endpoint in [
+            "/api/roms", "/api/roms/browse", "/api/roms/download?path=x", "/api/volume?level=50",
+            "/api/status", "/api/system", "/api/telemetry", "/api/launchers", "/api/launcher/status",
+        ]:
             code, _ = self._invoke_get(endpoint, headers={"X-Forwarded-For": "203.0.113.10"})
             self.assertEqual(code, 401, f"{endpoint} must require auth behind proxy")
+
+    def test_telemetry_allows_authenticated_remote_and_local_requests(self):
+        credentials = base64.b64encode(f"{kcs.AUTH_USER}:{kcs.AUTH_PASSWORD}".encode()).decode()
+        remote_headers = {"X-Forwarded-For": "203.0.113.10", "Authorization": f"Basic {credentials}"}
+        with patch.object(kcs, "get_telemetry_info", return_value={"cpu_load": 12}):
+            for headers in ({}, remote_headers):
+                code, body = self._invoke_get("/api/telemetry", headers=headers)
+                self.assertEqual(code, 200)
+                self.assertEqual(json.loads(body), {"cpu_load": 12})
+
+    def test_health_available_without_credentials(self):
+        code, body = self._invoke_get("/api/health", headers={"X-Forwarded-For": "203.0.113.10"})
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body), {"status": "ok"})
 
     def test_hub_static_path_traversal_blocked(self):
         code, _ = self._invoke_get("/hub/../../../etc/passwd")

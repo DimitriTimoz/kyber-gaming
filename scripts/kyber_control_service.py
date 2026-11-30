@@ -1236,7 +1236,7 @@ class ResizeHandler(BaseHTTPRequestHandler):
     def _send_cors_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS, PUT, DELETE")
-        self.send_header("Access-Control-Allow-Headers", "*")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, *")
         self.send_header("Access-Control-Expose-Headers", "*")
 
     def _send_json_response(self, data, code=200):
@@ -1291,8 +1291,13 @@ class ResizeHandler(BaseHTTPRequestHandler):
                 self._send_json_response({"authenticated": False, "error": "Invalid credentials"}, code=401)
             return
 
-        # Protect sensitive execution and storage endpoints
+        # Protect host metadata as well as execution and storage endpoints.
         protected_get_paths = {
+            "/api/status",
+            "/api/system",
+            "/api/telemetry",
+            "/api/launchers",
+            "/api/launcher/status",
             "/api/resize",
             "/api/launcher",
             "/api/volume",
@@ -1306,7 +1311,9 @@ class ResizeHandler(BaseHTTPRequestHandler):
                 self._send_json_response({"error": "Unauthorized", "authenticated": False}, code=401)
                 return
 
-        if parsed.path == "/api/resize":
+        if parsed.path == "/api/health":
+            self._send_json_response({"status": "ok"})
+        elif parsed.path == "/api/resize":
             width = self._parse_int(params.get("width", ["1920"])[0])
             height = self._parse_int(params.get("height", ["1080"])[0])
             rate = self._parse_int(params.get("rate", ["60"])[0])
