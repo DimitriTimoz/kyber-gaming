@@ -60,7 +60,7 @@ jobs:
         if: matrix.os == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libinput10 libva2 libva-drm2 libva-wayland2 libva-x11-2 libvdpau1
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libinput10 libva2 libva-drm2 libva-wayland2 libva-x11-2 libvdpau1 libxcb-shape0
 
       - name: Install pre-built Tauri CLI via cargo-binstall
         run: |
