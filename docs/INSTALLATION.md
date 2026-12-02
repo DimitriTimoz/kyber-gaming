@@ -40,6 +40,7 @@ Kyber Gaming operates as a containerized stack designed for low-latency game str
   - Simulated X11 virtual display with dynamic EDID generation.
   - Kyber streaming daemon (`port 8080 TCP/UDP`): QUIC / WebTransport protocol.
   - Kyber Control Service (`port 8081 TCP`): REST API for dynamic resolution resizing, system telemetry, launcher switching, and hierarchical ROM management.
+    Remote requests for host details and launcher status require the configured credentials. Use `GET /api/health` for unauthenticated liveness checks.
   - Gaming Environment: Steam (Desktop and Big Picture), Heroic Games Launcher (Epic Games & GOG), RetroArch (multi-system retro emulation), Eglantine (Nintendo Switch / NX2 emulator with Vulkan), Google Chrome, Openbox window manager, and PipeWire virtual audio.
 - **Client Layer:**
   - **Desktop Client:** Tauri v2 native app (macOS, Windows, Linux) with hardware display resolution detection, latency ping telemetry, in-app streaming player, and full ROM manager.

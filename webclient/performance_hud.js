@@ -277,9 +277,22 @@
         const start = performance.now();
         const host = window.location.hostname || '127.0.0.1';
         const controlPort = 8081;
+        const controlUrl = `https://${host}:${controlPort}`;
+        const headers = {};
+        const streamHost = document.getElementById('host')?.value || urlParams.get('host');
+        if (!streamHost || streamHost === host) {
+            const user = document.getElementById('auth-user')?.value || urlParams.get('auth_user');
+            const password = document.getElementById('auth-pass')?.value || urlParams.get('auth_pass');
+            if (user && password && document.getElementById('auth-method')?.value === 'basic') {
+                const encoded = new TextEncoder().encode(`${user}:${password}`);
+                headers.Authorization = `Basic ${btoa(String.fromCharCode(...encoded))}`;
+            }
+        }
 
+        serverTelemetry = null;
         try {
-            const resp = await fetch(`https://${host}:${controlPort}/api/telemetry`, {
+            const resp = await fetch(`${controlUrl}/api/telemetry`, {
+                headers,
                 cache: 'no-store',
                 mode: 'cors'
             });
@@ -292,7 +305,7 @@
         } catch (e) {
             // Fallback ping
             try {
-                await fetch(`https://${host}:${controlPort}/api/system`, { cache: 'no-store', mode: 'cors' });
+                await fetch(`${controlUrl}/api/health`, { cache: 'no-store', mode: 'cors' });
                 pingLatency = Math.round(performance.now() - start);
             } catch (err) {
                 pingLatency = null;

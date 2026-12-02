@@ -147,7 +147,7 @@ async fn ping_server(host: String, port: u16) -> Result<PingResult, String> {
         }
         _ => {
             // Fallback check on Kyber control port 8081
-            let fallback_url = format!("https://{}:8081/api/system", host);
+            let fallback_url = format!("https://{}:8081/api/health", host);
             let start2 = Instant::now();
             match client.get(&fallback_url).send().await {
                 Ok(_) => {
