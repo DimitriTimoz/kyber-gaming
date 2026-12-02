@@ -5,11 +5,13 @@ on:
     branches: [ main ]
     paths:
       - 'desktop-client/**'
+      - 'scripts/prepare_kyclient_sidecar.sh'
       - '.github/workflows/desktop.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'desktop-client/**'
+      - 'scripts/prepare_kyclient_sidecar.sh'
   workflow_dispatch:
 
 permissions:
@@ -30,7 +32,7 @@ jobs:
             os: macos
             args: '--target universal-apple-darwin'
             bundle_path: 'desktop-client/src-tauri/target/universal-apple-darwin/release/bundle'
-          - platform: 'ubuntu-22.04'
+          - platform: 'ubuntu-24.04'
             os: linux
             args: ''
             bundle_path: 'desktop-client/src-tauri/target/release/bundle'
@@ -58,7 +60,7 @@ jobs:
         if: matrix.os == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libinput10 libva2 libva-drm2 libva-wayland2 libva-x11-2 libvdpau1
 
       - name: Install pre-built Tauri CLI via cargo-binstall
         run: |
@@ -117,6 +119,8 @@ jobs:
             - **Linux (Fedora / RHEL)**: `Kyber Gaming-*-1.x86_64.rpm`
             - **Windows (x64 Setup)**: `Kyber Gaming_*_x64-setup.exe`
             - **Windows (x64 MSI)**: `Kyber Gaming_*_x64_en-US.msi`
+
+            Linux packages include native `kyclient`. See the [bundled client notice and source instructions](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/desktop-client/KYCLIENT.md).
           files: release-files/*
           prerelease: true
           draft: false
