@@ -195,7 +195,7 @@ Pre-built binaries are available on the [Latest GitHub Release](https://github.c
 | :--- | :--- | :--- |
 | **macOS** | `.dmg` | Universal Binary (Apple Silicon M1/M2/M3/M4 and Intel) |
 | **Windows** | `.msi`, `.exe` | 64-bit installer and portable setup |
-| **Linux** | `.AppImage`, `.deb`, `.rpm` | Universal AppImage, Debian/Ubuntu, Fedora/RHEL |
+| **Linux** | `.AppImage`, `.deb`, `.rpm` | x86-64 with [native QUIC](desktop-client/KYCLIENT.md) |
 
 Features of the desktop client:
 - Multi-server manager with live ping and latency telemetry.

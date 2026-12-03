@@ -474,7 +474,24 @@ async fn launch_session(
         args.push("true".into());
     }
 
-    println!("[kyber-desktop] Spawning {:?} with {:?}", kyclient_bin, args);
+    let mut command = std::process::Command::new(&kyclient_bin);
+    command.args(&args);
+    #[cfg(target_os = "linux")]
+    if let Some(runtime) = kyclient_bin.parent()
+        .map(|dir| dir.join("kyclient-runtime/lib"))
+        .filter(|dir| dir.is_dir())
+    {
+        let platform_libs = runtime.join("x86_64-linux-gnu");
+        // AppRun prepends its own library directory. Prefer the sidecar's
+        // VLC build so it finds the matching Kyber playback plugins.
+        let mut paths = vec![runtime, platform_libs.clone()];
+        if let Some(inherited) = std::env::var_os("LD_LIBRARY_PATH") {
+            paths.extend(std::env::split_paths(&inherited));
+        }
+        command.env("LD_LIBRARY_PATH", std::env::join_paths(paths).map_err(|e| e.to_string())?);
+        command.env("VLC_PLUGIN_PATH", platform_libs.join("vlc/plugins"));
+    }
+    println!("[kyber-desktop] Spawning {:?}", kyclient_bin);
 
     // 4. Minimize launcher window while streaming
     let _ = window.minimize();
@@ -482,10 +499,7 @@ async fn launch_session(
     // 5. Spawn streaming process in background thread
     let win_clone = window.clone();
     std::thread::spawn(move || {
-        let mut child = match std::process::Command::new(kyclient_bin)
-            .args(&args)
-            .spawn()
-        {
+        let mut child = match command.spawn() {
             Ok(c) => c,
             Err(e) => {
                 eprintln!("[kyber-desktop] Failed to start kyclient: {:?}", e);

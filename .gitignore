@@ -30,5 +30,6 @@ __pycache__/
 
 # Rust / Tauri build artifacts
 desktop-client/src-tauri/target/
-
+desktop-client/src-tauri/binaries/*
+!desktop-client/src-tauri/binaries/.gitkeep
 
