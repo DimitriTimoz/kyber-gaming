@@ -1160,14 +1160,17 @@ def get_active_output():
     out = run_cmd("xrandr --current")
     if not out:
         return "default"
-    for line in out.splitlines():
-        if " connected" in line or line.startswith("default connected") or (line.split() and line.split()[1] == "connected"):
-            return line.split()[0]
-    # Fallback to first word of first line matching 'connected'
+    connected_lines = []
     for line in out.splitlines():
         parts = line.split()
         if len(parts) >= 2 and parts[1] == "connected":
-            return parts[0]
+            connected_lines.append(line)
+    # Prefer primary or currently active (WxH+X+Y geometry) connected output
+    for line in connected_lines:
+        if " primary " in line or re.search(r"\b\d+x\d+\+\d+\+\d+\b", line):
+            return line.split()[0]
+    if connected_lines:
+        return connected_lines[0].split()[0]
     return "default"
 
 def get_cvt_modeline(width, height, rate=60):
@@ -1208,22 +1211,37 @@ def set_resolution(width, height, rate=60):
     output = get_active_output()
     print(f"[resizer] Request to change resolution: {width}x{height}@{rate}Hz on output '{output}'")
 
-    mode_name, mode_params = get_cvt_modeline(width, height, rate)
-
-    # Check if mode already registered in xrandr
     safe_output = shlex.quote(output)
     xrandr_out = run_cmd("xrandr --current") or ""
-    if mode_name not in xrandr_out:
-        print(f"[resizer] Adding new mode: {mode_name} with params: {mode_params}")
-        run_cmd(f'xrandr --newmode {shlex.quote(mode_name)} {mode_params}')
-        run_cmd(f'xrandr --addmode {safe_output} {shlex.quote(mode_name)}')
+    plain_mode = f"{width}x{height}"
+    applied = None
 
-    # Apply the mode
-    print(f"[resizer] Applying mode {mode_name} to {output}...")
-    applied = run_cmd(f'xrandr --output {safe_output} --mode {shlex.quote(mode_name)}')
+    # Prefer an existing native/EDID mode (e.g. NVIDIA exposes '1920x1080' instead of '1920x1080_60.00')
+    if re.search(rf"^\s*{re.escape(plain_mode)}\s+", xrandr_out, re.MULTILINE):
+        mode_name = plain_mode
+        print(f"[resizer] Applying existing mode {mode_name}@{rate}Hz to {output}...")
+        applied = run_cmd(f'xrandr --output {safe_output} --mode {shlex.quote(mode_name)} --rate {rate}')
+        if applied is None:
+            applied = run_cmd(f'xrandr --output {safe_output} --mode {shlex.quote(mode_name)}')
+    else:
+        mode_name, mode_params = get_cvt_modeline(width, height, rate)
+        if mode_name not in xrandr_out:
+            print(f"[resizer] Adding new mode: {mode_name} with params: {mode_params}")
+            run_cmd(f'xrandr --newmode {shlex.quote(mode_name)} {mode_params}')
+            run_cmd(f'xrandr --addmode {safe_output} {shlex.quote(mode_name)}')
+
+        # Apply the mode
+        print(f"[resizer] Applying mode {mode_name} to {output}...")
+        applied = run_cmd(f'xrandr --output {safe_output} --mode {shlex.quote(mode_name)}')
+
     if applied is None:
         # Fallback to simple -s if output-based switch failed
-        run_cmd(f'xrandr -s {width}x{height} -r {rate}')
+        applied = run_cmd(f'xrandr -s {width}x{height} -r {rate}')
+        if applied is None:
+            # Ensure output stays active with a valid mode rather than going black
+            after_out = run_cmd("xrandr --current") or ""
+            if "*" not in after_out:
+                run_cmd(f'xrandr --output {safe_output} --auto')
 
     # Ensure Kyber Console Hub window immediately fills the new screen dimensions
     run_cmd(f'wmctrl -r "Kyber Console OS" -b remove,fullscreen,maximized_vert,maximized_horz 2>/dev/null || true')

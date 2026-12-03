@@ -46,11 +46,14 @@ else
 fi
 
 # 3. Start Xorg under Supervisor
+# -novtswitch and -sharevts keep Xorg isolated from host physical monitor VT switches (prevents LeaveVT black screens)
 echo "[init_display] Starting Xorg on $DISPLAY_NUM..."
 exec /usr/lib/xorg/Xorg "$DISPLAY_NUM" \
     -config /etc/X11/xorg.conf \
     -ac \
     -noreset \
+    -novtswitch \
+    -sharevts \
     +extension GLX \
     +extension RANDR \
     +extension RENDER \

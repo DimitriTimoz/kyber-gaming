@@ -1,6 +1,6 @@
 {
   "productName": "Kyber Gaming",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "identifier": "com.kyber.gaming",
   "build": {
     "frontendDist": "../ui"
